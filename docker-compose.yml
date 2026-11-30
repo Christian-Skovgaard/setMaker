@@ -1,5 +1,18 @@
 name: setmaker
 
+# env shared by the labeling and features jobs (and their deploy services)
+x-job-env: &jobEnv
+  DB_HOST: rawDataStore
+  DB_PORT: 5432
+  DB_NAME: appdb
+  DB_USER: ${POSTGRES_USER:-setMaker}
+  DB_PASSWORD: ${POSTGRES_PASSWORD:-1234}
+  S3_ENDPOINT: http://featureStore:8333
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-setMaker}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:-1234}
+  S3_BUCKET: features
+  PREFECT_API_URL: http://prefectServer:4200/api
+
 services:
 
   # db's
@@ -97,6 +110,28 @@ services:
       prefectServer: {condition: service_healthy}
       prefectWorker: { condition: service_started }
 
+  deployLabeling:
+    build: ./labeling
+    pull_policy: build
+    image: setmaker-labeling:latest
+    command: python deploy.py
+    environment: *jobEnv
+    restart: "on-failure:5"
+    depends_on:
+      prefectServer: {condition: service_healthy}
+      prefectWorker: {condition: service_started}
+
+  deployFeatures:
+    build: ./featureEnginering
+    pull_policy: build
+    image: setmaker-features:latest
+    command: python deploy.py
+    environment: *jobEnv
+    restart: "on-failure:5"
+    depends_on:
+      prefectServer: {condition: service_healthy}
+      prefectWorker: {condition: service_started}
+
   deployWeeklyFlow:
     build: ./orchestrator/deployment
     pull_policy: build
@@ -139,7 +174,7 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-1234}
       AWS_DEFAULT_REGION: us-east-1
     entrypoint: /bin/sh -c
-    command: |
+    command: | # make two, both for ml-flow and features
       "aws configure set default.s3.addressing_style path &&
        for b in mlflow features; do
          aws --endpoint-url http://featureStore:8333 s3 mb s3://$$b || true;

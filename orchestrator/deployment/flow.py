@@ -11,4 +11,5 @@ def run_and_check(name: str):
 @flow(name="weekly-pipeline", log_prints=True)
 def weekly_pipeline():
     run_and_check("ingest-flow/ingest")
-    # run_and_check("labeling-flow/labeling")   # add once labeling has a deployment
+    run_and_check("labeling-flow/labeling")
+    run_and_check("features-flow/features")

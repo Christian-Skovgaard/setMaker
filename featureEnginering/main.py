@@ -1,8 +1,11 @@
 import io
 import os
 import re #regex
+import boto3
+import pandas as pd
 import psycopg
-from music21 import converter, chord
+from botocore.config import Config
+from features import compute
 from streamFactory import getStream
 from datetime import datetime
 
@@ -19,36 +22,74 @@ S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "setMaker")
 S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "1234")
 S3_BUCKET = os.getenv("S3_BUCKET", "features")
 
-tunes = []
-
-with psycopg.connect(**DB_CONFIG) as conn:
-        print(conn)
-        with conn.cursor() as cur: #maybe not neccesarry with cursor
+def load_tunes():
+    """One setting per tune_id -> ([(tune_id, music21 stream)], snapshot_id)."""
+    tunes = []
+    skipped = []
+    with psycopg.connect(**DB_CONFIG) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT max(snapshot_id) FROM raw.snapshot;")
+            snapshot_id = cur.fetchone()[0]
 
             cur.execute(
                 """
-                SELECT *
+                SELECT DISTINCT ON (tune_id)
+                       tune_id, name, type, meter, mode, abc, date, composer
                 FROM raw.tunes
-                JOIN (
-                    SELECT tune_id, MIN(setting_id) AS setting_id
-                    FROM raw.tunes
-                    GROUP BY tune_id
-                ) m USING (tune_id, setting_id);
-                """
+                WHERE snapshot_id = %s
+                ORDER BY tune_id, setting_id;
+                """,
+                (snapshot_id,),
             )
 
-            rows = cur.fetchall()  # list of tuples, one per unique tune_id
-            for tune in rows:
-                  tunes.append(getStream(
-                        id=tune[0],
-                        name=tune[1],
-                        type=tune[2],
-                        meter=tune[3],
-                        modeRaw=tune[4],
-                        ABC=tune[5],
-                        date=tune[6],
-                        composer=tune[7]
-                  ))
+            # one row per unique tune_id; columns named in the query, not by position
+            for tune_id, name, type_, meter, mode, abc, date, composer in cur.fetchall():
+                try:
+                    s = getStream(
+                        id=tune_id,
+                        name=name,
+                        type=type_,
+                        meterRaw=meter,
+                        modeRaw=mode,
+                        ABC=abc,
+                        date=date,
+                        composer=composer,
+                    )
+                except Exception as e:  # one unparseable tune shouldn't stop the run
+                    print(f"skip tune {tune_id}: {type(e).__name__}: {str(e)[:80]}")
+                    skipped.append(tune_id)
+                    continue
+                tunes.append((tune_id, s))
+    return tunes, snapshot_id, skipped
 
-Features = {}
+
+def store(rows: list[dict], snapshot_id: int) -> str:
+    """Long format (tune_id, name, value) -> parquet in the features bucket."""
+    df = pd.DataFrame(rows)
+    s3 = boto3.client(
+        "s3",
+        endpoint_url=S3_ENDPOINT,
+        aws_access_key_id=S3_ACCESS_KEY,
+        aws_secret_access_key=S3_SECRET_KEY,
+        region_name="us-east-1",
+        config=Config(s3={"addressing_style": "path"}),
+    )
+    key = f"tunes/snapshot_id={snapshot_id}/features.parquet"
+    buf = io.BytesIO()
+    df.to_parquet(buf, index=False)
+    s3.put_object(Bucket=S3_BUCKET, Key=key, Body=buf.getvalue())
+    return f"s3://{S3_BUCKET}/{key}"
+
+
+def main():
+    tunes, snapshot_id, skipped = load_tunes()
+    rows = []
+    for tune_id, s in tunes:
+        rows += compute(tune_id, s)
+    print(f"{len(tunes)} tunes, {len(rows)} feature rows, {len(skipped)} skipped")
+    print("uploaded", store(rows, snapshot_id))
+
+
+if __name__ == "__main__":
+    main()
 

@@ -8,8 +8,12 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "boto3>=1.44.13",
     "music21>=10.5.2",
+    "pandas>=3.1.1",
+    "prefect>=3.9.0",
     "psycopg[binary]>=3.3.6",
+    "pyarrow>=26.0.1",
 ]
 
 [project.scripts]
