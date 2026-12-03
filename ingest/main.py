@@ -51,7 +51,7 @@ def main ():
     DB_CONFIG = { #make secret 🤫
         "host": os.getenv("DB_HOST", "localhost"),
         "port": int(os.getenv("DB_PORT", "5432")),
-        "dbname": os.getenv("DB_NAME", "appdb"),
+        "dbname": os.getenv("DB_NAME", "rawData"),
         "user": os.getenv("DB_USER", "setMaker"),
         "password": os.getenv("DB_PASSWORD", "1234"),
     }
@@ -65,7 +65,7 @@ def main ():
             cur.execute("SELECT snapshot_id FROM raw.snapshot WHERE commit_sha = %s", (commitSha,))
             if cur.fetchone() is not None: #why no "!" in py 😡
                 print(f"commit {commitSha} is already represented, stopping.")
-                raise SystemExit(0) #kill all process and return 0
+                return # nothing new: end normally, so prefect marks the run completed and the pipeline goes on
 
             #make new snapsht row
             cur.execute(

@@ -2,38 +2,39 @@ name: setmaker
 
 # env shared by the labeling and features jobs (and their deploy services)
 x-job-env: &jobEnv
-  DB_HOST: rawDataStore
+  DB_HOST: postgresDB
   DB_PORT: 5432
-  DB_NAME: appdb
+  DB_NAME: rawData
   DB_USER: ${POSTGRES_USER:-setMaker}
   DB_PASSWORD: ${POSTGRES_PASSWORD:-1234}
-  S3_ENDPOINT: http://featureStore:8333
+  S3_ENDPOINT: http://s3DataStore:8333
   S3_ACCESS_KEY: ${S3_ACCESS_KEY:-setMaker}
   S3_SECRET_KEY: ${S3_SECRET_KEY:-1234}
-  S3_BUCKET: features
+  S3_BUCKET: datasets
   PREFECT_API_URL: http://prefectServer:4200/api
 
 services:
 
   # db's
-  rawDataStore:
+  postgresDB:
     image: postgres:16
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-setMaker}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-1234}
-      POSTGRES_DB: appdb
+      POSTGRES_DB: rawData
     ports:
     - "5432:5432"
     volumes:
       - raw_data:/var/lib/postgresql/data
-      - ./rawDataStore/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./postgresDB/init.sql:/docker-entrypoint-initdb.d/init.sql:ro #we do this first, so with env database
+      - ./postgresDB/init-mlflow.sql:/docker-entrypoint-initdb.d/init-mlflow.sql:ro #here we make new database
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U setMaker -d appdb"]
+      test: ["CMD-SHELL", "pg_isready -U setMaker -d rawData"]
       interval: 2s
       timeout: 5s
       retries: 15
 
-  featureStore:
+  s3DataStore:
     image: chrislusf/seaweedfs
     entrypoint: /bin/sh -c
     command: |
@@ -48,7 +49,7 @@ services:
           }
         ]
       }' > /etc/seaweedfs/s3.json &&
-      weed server -dir=/data -s3 -s3.config=/etc/seaweedfs/s3.json -master.volumeSizeLimitMB=1024"
+      weed server -dir=/data -s3 -s3.config=/etc/seaweedfs/s3.json -master.volumeSizeLimitMB=1024 -volume.max=0"
     ports:
       - "8333:8333"   # S3 API
       - "8888:8888"   # filer UI
@@ -63,6 +64,34 @@ services:
       start_period: 15s
     restart: unless-stopped
 
+  # experiment tracking and model registry
+  mlflow:
+    build: ./mlflow
+    pull_policy: build
+    image: setmaker-mlflow:latest
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri postgresql+psycopg2://${POSTGRES_USER:-setMaker}:${POSTGRES_PASSWORD:-1234}@postgresDB:5432/mlflow
+      --artifacts-destination s3://mlflow
+      --allowed-hosts mlflow:5000,localhost:5000,127.0.0.1:5000
+    environment:
+      MLFLOW_S3_ENDPOINT_URL: http://s3DataStore:8333
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-setMaker}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-1234}
+      AWS_DEFAULT_REGION: us-east-1
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgresDB: {condition: service_healthy}
+      createBuckets: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=3)"]
+      interval: 60s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
   # ochestration and pipelines
   prefectServer:
     build: ./orchestrator/prefectServer
@@ -75,7 +104,7 @@ services:
       - "4200:4200"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health', timeout=3)"]
-      interval: 5s
+      interval: 60s
       timeout: 5s
       retries: 20
       start_period: 30s
@@ -98,9 +127,9 @@ services:
     image: setmaker-ingest:latest
     command: python deploy.py
     environment:
-      DB_HOST: rawDataStore
+      DB_HOST: postgresDB
       DB_PORT: 5432
-      DB_NAME: appdb
+      DB_NAME: rawData
       DB_USER: ${POSTGRES_USER:-setMaker}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-1234}
       SESSIONDATAPARTH: /app/TheSession-data/
@@ -132,6 +161,20 @@ services:
       prefectServer: {condition: service_healthy}
       prefectWorker: {condition: service_started}
 
+  deployTraining:
+    build: ./training
+    pull_policy: build
+    image: setmaker-training:latest
+    command: python deploy.py
+    environment:
+      <<: *jobEnv
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    restart: "on-failure:5"
+    depends_on:
+      prefectServer: {condition: service_healthy}
+      prefectWorker: {condition: service_started}
+      mlflow: {condition: service_healthy}
+
   deployWeeklyFlow:
     build: ./orchestrator/deployment
     pull_policy: build
@@ -154,20 +197,20 @@ services:
     pull_policy: build #else it tries to pull from dockerhub first
     profiles: ["jobs"] #starts with the profile, not "docker compose up"
     environment:
-      DB_HOST: rawDataStore
+      DB_HOST: postgresDB
       DB_PORT: 5432
-      DB_NAME: appdb
+      DB_NAME: rawData
       DB_USER: ${POSTGRES_USER:-setMaker}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-1234}
       SESSIONDATAPARTH: /app/TheSession-data/
       PREFECT_API_URL: ${PREFECT_API_URL:-http://prefectServer:4200/api}
     depends_on:
-        rawDataStore:
+        postgresDB:
           condition: service_healthy
     
     
 # util
-  createBuckets: #we have a seperate service to create the bucket because it is difficult to bake it into featurestore service, and am not 100% sure which service would use it first.
+  createBuckets: #we have a seperate service to create the bucket because it is difficult to bake it into s3DataStore service, and am not 100% sure which service would use it first.
     image: amazon/aws-cli
     environment:
       AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-setMaker}
@@ -176,11 +219,11 @@ services:
     entrypoint: /bin/sh -c
     command: | # make two, both for ml-flow and features
       "aws configure set default.s3.addressing_style path &&
-       for b in mlflow features; do
-         aws --endpoint-url http://featureStore:8333 s3 mb s3://$$b || true;
+       for b in mlflow datasets; do
+         aws --endpoint-url http://s3DataStore:8333 s3 mb s3://$$b || true;
        done"
     depends_on:
-      featureStore:
+      s3DataStore:
         condition: service_healthy
     restart: "no"
 

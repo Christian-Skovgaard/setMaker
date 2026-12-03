@@ -13,3 +13,4 @@ def weekly_pipeline():
     run_and_check("ingest-flow/ingest")
     run_and_check("labeling-flow/labeling")
     run_and_check("features-flow/features")
+    run_and_check("training-flow/training")

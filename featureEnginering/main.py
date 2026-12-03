@@ -1,6 +1,7 @@
 import io
 import os
 import re #regex
+from itertools import groupby
 import boto3
 import pandas as pd
 import psycopg
@@ -12,7 +13,7 @@ from datetime import datetime
 DB_CONFIG = {
     "host": os.getenv("DB_HOST", "localhost"),
     "port": int(os.getenv("DB_PORT", "5432")),
-    "dbname": os.getenv("DB_NAME", "appdb"),
+    "dbname": os.getenv("DB_NAME", "rawData"),
     "user": os.getenv("DB_USER", "setMaker"),
     "password": os.getenv("DB_PASSWORD", "1234"),
 }
@@ -20,10 +21,34 @@ DB_CONFIG = {
 S3_ENDPOINT = os.getenv("S3_ENDPOINT", "http://localhost:8333")
 S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "setMaker")
 S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "1234")
-S3_BUCKET = os.getenv("S3_BUCKET", "features")
+S3_BUCKET = os.getenv("S3_BUCKET", "datasets")
+
+def parse_tune(tune_id, settings):
+    """
+    The first setting that parses.
+    settings: rows of (name, type, meter, mode, abc, date, composer). Returns None if none parse.
+    """
+    error = None
+    for name, type_, meter, mode, abc, date, composer in settings:
+        try:
+            return getStream(
+                id=tune_id,
+                name=name,
+                type=type_,
+                meterRaw=meter,
+                modeRaw=mode,
+                ABC=abc,
+                date=date,
+                composer=composer,
+            )
+        except Exception as e:  # one unparseable setting shouldn't stop the run
+            error = e
+    print(f"skip tune {tune_id}: {type(error).__name__}: {str(error)[:80]}")
+    return None
+
 
 def load_tunes():
-    """One setting per tune_id -> ([(tune_id, music21 stream)], snapshot_id)."""
+    """One stream per tune_id -> ([(tune_id, music21 stream)], snapshot_id, skipped)."""
     tunes = []
     skipped = []
     with psycopg.connect(**DB_CONFIG) as conn:
@@ -33,8 +58,7 @@ def load_tunes():
 
             cur.execute(
                 """
-                SELECT DISTINCT ON (tune_id)
-                       tune_id, name, type, meter, mode, abc, date, composer
+                SELECT tune_id, name, type, meter, mode, abc, date, composer
                 FROM raw.tunes
                 WHERE snapshot_id = %s
                 ORDER BY tune_id, setting_id;
@@ -42,21 +66,10 @@ def load_tunes():
                 (snapshot_id,),
             )
 
-            # one row per unique tune_id; columns named in the query, not by position
-            for tune_id, name, type_, meter, mode, abc, date, composer in cur.fetchall():
-                try:
-                    s = getStream(
-                        id=tune_id,
-                        name=name,
-                        type=type_,
-                        meterRaw=meter,
-                        modeRaw=mode,
-                        ABC=abc,
-                        date=date,
-                        composer=composer,
-                    )
-                except Exception as e:  # one unparseable tune shouldn't stop the run
-                    print(f"skip tune {tune_id}: {type(e).__name__}: {str(e)[:80]}")
+            # rows are ordered, so all settings of a tune come together
+            for tune_id, rows in groupby(cur.fetchall(), key=lambda row: row[0]):
+                s = parse_tune(tune_id, [row[1:] for row in rows])
+                if s is None:
                     skipped.append(tune_id)
                     continue
                 tunes.append((tune_id, s))
@@ -74,7 +87,7 @@ def store(rows: list[dict], snapshot_id: int) -> str:
         region_name="us-east-1",
         config=Config(s3={"addressing_style": "path"}),
     )
-    key = f"tunes/snapshot_id={snapshot_id}/features.parquet"
+    key = f"features/snapshot_id={snapshot_id}/features.parquet"
     buf = io.BytesIO()
     df.to_parquet(buf, index=False)
     s3.put_object(Bucket=S3_BUCKET, Key=key, Body=buf.getvalue())

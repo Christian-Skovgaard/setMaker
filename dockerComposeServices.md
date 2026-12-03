@@ -1,8 +1,8 @@
 # DB's
-## rawDataStore
-This where the raw unfiltered data is stored, and catalouged based on snapshot_id
+## postgresDB
+Holds two databases: `rawData` (the raw unfiltered data, catalouged based on snapshot_id) and `mlflow` (MLflow run metadata).
 PostgreSQL db.
-## featurestore
+## s3DataStore
 seaweedfs is an opensource datastore that uses the s3 protocol
 # Util
 ## prefect worker

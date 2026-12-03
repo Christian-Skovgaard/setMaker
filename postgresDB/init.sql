@@ -1,5 +1,5 @@
 CREATE SCHEMA IF NOT EXISTS raw;
-SET search_path TO raw;
+SET search_path TO raw; --so stray requests go here and not to mlFlow
 
 
 -- versioning

@@ -9,7 +9,7 @@ from botocore.config import Config
 DB_CONFIG = {
     "host": os.getenv("DB_HOST", "localhost"),
     "port": int(os.getenv("DB_PORT", "5432")),
-    "dbname": os.getenv("DB_NAME", "appdb"),
+    "dbname": os.getenv("DB_NAME", "rawData"),
     "user": os.getenv("DB_USER", "setMaker"),
     "password": os.getenv("DB_PASSWORD", "1234"),
 }
@@ -17,7 +17,7 @@ DB_CONFIG = {
 S3_ENDPOINT = os.getenv("S3_ENDPOINT", "http://localhost:8333")
 S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "setMaker")
 S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "1234")
-S3_BUCKET = os.getenv("S3_BUCKET", "features")
+S3_BUCKET = os.getenv("S3_BUCKET", "datasets")
 
 # A->B->C becomes A->B and B->C. LAG gives the previous tune in the same set/track.
 # Only tune_id is used as identity. Rows are first collapsed to one per tune per

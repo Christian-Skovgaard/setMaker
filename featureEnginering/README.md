@@ -2,7 +2,7 @@
 
 Turns each tune's ABC into numeric features.
 
-**Flow:** `main.py` loads the lowest `setting_id` per tune for the latest snapshot → `streamFactory.getStream` cleans the ABC and parses it with music21 → `features.compute` runs every registered feature → rows are written to `s3://features/tunes/snapshot_id=<n>/features.parquet`.
+**Flow:** `main.py` loads the lowest `setting_id` per tune for the latest snapshot → `streamFactory.getStream` cleans the ABC and parses it with music21 → `features.compute` runs every registered feature → rows are written to `s3://datasets/features/snapshot_id=<n>/features.parquet`.
 
 **Output** is long format: one row per `(tune_id, name, value)`, `value` always a float.
 - Categories are one-hot with a fixed list (`METERS`, `TYPES` in `features.py`). Every column is always written, with 0.0 for "no".
