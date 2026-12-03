@@ -53,21 +53,20 @@ rec_pairs AS (
 ),
 
 all_pairs AS (
-    SELECT from_tune_id, to_tune_id, date, 1 AS is_set FROM set_pairs
+    SELECT from_tune_id, to_tune_id, date, 'set' AS source FROM set_pairs
     UNION ALL
-    SELECT from_tune_id, to_tune_id, NULL, 0 FROM rec_pairs
+    SELECT from_tune_id, to_tune_id, NULL, 'recording' FROM rec_pairs
 )
+-- one row per occurrence, not aggregated: training needs each date to split on time
 SELECT from_tune_id,
        to_tune_id,
-       sum(is_set)::int      AS n_sets,
-       sum(1 - is_set)::int  AS n_recordings,
-       min(date)             AS first_seen,
+       date,
+       source,
        (SELECT id FROM snap) AS snapshot_id
 FROM all_pairs
 WHERE from_tune_id IS NOT NULL
   AND from_tune_id <> to_tune_id
-GROUP BY from_tune_id, to_tune_id
-ORDER BY from_tune_id, to_tune_id;
+ORDER BY from_tune_id, to_tune_id, date, source;
 """
 
 
@@ -101,7 +100,7 @@ def main():
         print("no pairs found")
         return
     snapshot_id = int(df["snapshot_id"].iloc[0])
-    print(f"{len(df)} distinct pairs from snapshot {snapshot_id}")
+    print(f"{len(df)} pair occurrences from snapshot {snapshot_id}")
     print(df.head(10))
     print("uploaded", upload(df, snapshot_id))
 

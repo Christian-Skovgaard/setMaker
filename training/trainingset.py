@@ -3,15 +3,25 @@ import numpy as np
 import pandas as pd
 
 
-def splitPairs(pairs: pd.DataFrame, testShare: float = 0.2):
-    """Newest dated pairs are the test set. Undated (recording only) pairs go to training."""
-    datedPairs = pairs.dropna(subset=["first_seen"])
-    oldestFirst = datedPairs.sort_values("first_seen", kind="stable")
-    testSize = int(len(oldestFirst) * testShare)
+def splitOccurrences(occurrences: pd.DataFrame, testShare: float = 0.2):
+    """
+    Out-of-time split. Set occurrences from the cutoff date on are the test window.
+    Everything earlier is training, and so are all recordings, since they have no date.
+    """
+    isSet = occurrences.source == "set"
+    setDates = occurrences.date[isSet].dropna()
+    cutoff = setDates.quantile(1 - testShare, interpolation="lower")
 
-    testPairs = oldestFirst.tail(testSize) #last X rows
-    trainPairs = pairs.drop(testPairs.index)
-    return trainPairs, testPairs
+    isTest = isSet & (occurrences.date >= cutoff)
+    testOccurrences = occurrences[isTest]
+    trainOccurrences = occurrences[~isTest]
+    return trainOccurrences, testOccurrences, cutoff
+
+
+def aggregatePairs(occurrences: pd.DataFrame) -> pd.DataFrame:
+    """One row per pair, counting how often it occurs. Call it on one window at a time."""
+    grouped = occurrences.groupby(["from_tune_id", "to_tune_id"])
+    return grouped.size().reset_index(name="occurrences")
 
 
 def candidateTunes(allKnown: pd.DataFrame, features: pd.DataFrame):
@@ -56,7 +66,8 @@ def buildSet(
     that keep the first tune and swap the second.
 
     pairs: positives for this split.
-    allKnown: every observed pair, from all splits, so none is sampled as a negative.
+    allKnown: pairs that may not be sampled as negatives, one row per pair.
+    For training that is the training window only, so nothing leaks from the future.
     """
     randomGenerator = np.random.default_rng(seed)
     knownPairs = set(zip(allKnown.from_tune_id, allKnown.to_tune_id))

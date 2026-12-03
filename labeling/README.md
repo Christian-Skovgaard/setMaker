@@ -7,8 +7,9 @@ Builds the training pairs. One SQL query over the latest `raw.snapshot`:
 - Pairs of a tune with itself are dropped.
 
 Output: `s3://datasets/labels/snapshot_id=<n>/pairs.parquet`.
-Columns: `from_tune_id, to_tune_id, n_sets, n_recordings, first_seen, snapshot_id`.
+Columns: `from_tune_id, to_tune_id, date, source, snapshot_id`.
+One row per occurrence. `source` is `set` or `recording`; recordings have no `date`.
 
 Run locally: `uv run main.py` (defaults point at localhost). In Docker: `flow.py` (`labeling-flow`), registered by `deploy.py`.
 
-Not done yet: negative pairs (tunes never adjacent), and a time-based train/test split on `first_seen`.
+Training splits on `date` and aggregates inside each window. Recordings are used for training only.
