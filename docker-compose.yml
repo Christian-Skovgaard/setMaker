@@ -92,6 +92,21 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # web page and recommendation api
+  serving:
+    build: ./serving
+    pull_policy: build
+    image: setmaker-serving:latest
+    environment:
+      <<: *jobEnv
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgresDB: {condition: service_healthy}
+      mlflow: {condition: service_healthy}
+    restart: unless-stopped
+
   # ochestration and pipelines
   prefectServer:
     build: ./orchestrator/prefectServer
