@@ -1,7 +1,7 @@
 .gitignore
 docs/proposal.odt
 docs/ms2.odt
-docs/ms3_summery.odt
+docs/MS3_summery.odt
 .~lock.proposal.odt#
 .~lock.ms3_summery.odt#
 dump/
