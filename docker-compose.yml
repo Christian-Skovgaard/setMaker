@@ -94,7 +94,10 @@ services:
 
   # web page and recommendation api
   serving:
-    build: ./serving
+    build:
+      context: ./serving
+      additional_contexts:
+        features: ./featureEnginering
     pull_policy: build
     image: setmaker-serving:latest
     environment:

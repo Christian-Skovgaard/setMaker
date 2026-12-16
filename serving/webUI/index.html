@@ -8,6 +8,59 @@
 <body>
     <div>
         <input type="number" id="tuneId" placeholder="tune id" autofocus>
+        <form id="newTune">
+            <p>or paste a new tune (not saved):</p>
+            <textarea id="abc" rows="8" cols="60" maxlength="10000" placeholder="ABC" required></textarea>
+            <br>
+            <select id="type">
+                <option>reel</option>
+                <option>jig</option>
+                <option>slip jig</option>
+                <option>hornpipe</option>
+                <option>polka</option>
+                <option>slide</option>
+                <option>waltz</option>
+                <option>barndance</option>
+                <option>strathspey</option>
+                <option>three-two</option>
+                <option>mazurka</option>
+                <option>march</option>
+            </select>
+            <select id="meter">
+                <option>4/4</option>
+                <option>6/8</option>
+                <option>9/8</option>
+                <option>12/8</option>
+                <option>2/4</option>
+                <option>3/4</option>
+                <option>3/2</option>
+            </select>
+            <select id="tonic">
+                <option>D</option>
+                <option>G</option>
+                <option>A</option>
+                <option>E</option>
+                <option>C</option>
+                <option>B</option>
+                <option>F</option>
+                <option>F#</option>
+                <option>C#</option>
+                <option>Bb</option>
+                <option>Eb</option>
+                <option>Ab</option>
+                <option>G#</option>
+            </select>
+            <select id="mode">
+                <option>major</option>
+                <option>minor</option>
+                <option>dorian</option>
+                <option>mixolydian</option>
+                <option>lydian</option>
+                <option>phrygian</option>
+                <option>locrian</option>
+            </select>
+            <button>go!</button>
+        </form>
         <p id="status"></p>
         <ol id="results"></ol>
     </div>

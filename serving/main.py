@@ -17,11 +17,15 @@ def recommend(fromTune: int, model, features: pd.DataFrame, pairs: pd.DataFrame)
 
     # candidates: tunes seen as a successor that have features
     hasFeatures = pairs.to_tune_id.isin(features.index)
-    candidates = np.unique(pairs.to_tune_id[hasFeatures].to_numpy())
+    successors = pairs.to_tune_id[hasFeatures].to_numpy()
+    candidates = np.unique(successors)  # each tune once
 
     candidatePairs = pd.DataFrame({"from_tune_id": fromTune, "to_tune_id": candidates})
     inputs = pairMatrix(candidatePairs, features)
-    scores = model.predict_proba(inputs)[:, 1]
+
+    # one row per candidate: [chance it does not follow, chance it does]
+    probabilities = model.predict_proba(inputs)
+    scores = probabilities[:, 1]
 
     return topTen(candidates, scores, fromTune)
 

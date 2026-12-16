@@ -32,9 +32,11 @@ def loadModel():
     versions = client.search_model_versions(f"name='{modelName}'")
     if not versions:
         raise RuntimeError(f"no model named {modelName} in MLflow, run training first")
+    # version numbers are text, so compare them as numbers ("10" is newer than "9")
     newest = max(versions, key=lambda version: int(version.version))
 
     model = mlflow.sklearn.load_model(f"models:/{modelName}/{newest.version}")
+    # the features and pairs must come from the same snapshot the model was trained on
     trainingRun = client.get_run(newest.run_id)
     snapshotId = int(trainingRun.data.params["snapshotId"])
     return model, snapshotId
@@ -60,12 +62,16 @@ def readParquet(s3, key: str) -> pd.DataFrame:
 
 def loadFeatures(s3, snapshotId: int) -> pd.DataFrame:
     """One row per tune_id, one column per feature."""
-    longTable = readParquet(s3, f"features/snapshot_id={snapshotId}/features.parquet")
-    return longTable.pivot(index="tune_id", columns="name", values="value")
+    key = f"features/snapshot_id={snapshotId}/features.parquet"
+    longTable = readParquet(s3, key)  # one row per (tune, feature)
+    wideTable = longTable.pivot(index="tune_id", columns="name", values="value")
+    return wideTable
 
 
 def loadPairs(s3, snapshotId: int) -> pd.DataFrame:
-    return readParquet(s3, f"labels/snapshot_id={snapshotId}/pairs.parquet")
+    """Tune pairs seen after each other, written by the labeling job."""
+    key = f"labels/snapshot_id={snapshotId}/pairs.parquet"
+    return readParquet(s3, key)
 
 
 def loadNames(tuneIds: list[int], snapshotId: int) -> dict:

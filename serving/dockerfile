@@ -10,6 +10,8 @@ COPY .python-version pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY . .
+# feature code, from the "features" context in docker-compose.yml
+COPY --from=features streamFactory.py features.py ./
 
 # use the uv venv
 ENV PATH="/app/.venv/bin:$PATH"
