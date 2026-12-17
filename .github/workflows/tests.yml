@@ -1,0 +1,33 @@
+name: tests
+
+# runs on every push, to any branch
+on: push
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false  # one failing service does not hide the others
+      matrix:
+        service: [ingest, labeling, featureEnginering, training, serving]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # uv reads .python-version in the service folder to pick Python
+      - uses: astral-sh/setup-uv@v5
+
+      # --frozen installs exactly what uv.lock says
+      - name: Run ${{ matrix.service }} tests
+        working-directory: ${{ matrix.service }}
+        run: uv run --frozen --with pytest python -m pytest tests
+
+  # this folder has no pyproject.toml, so its dependencies are given here
+  test-orchestrator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Run orchestrator tests
+        working-directory: orchestrator/deployment
+        run: uv run --no-project --python 3.12 --with prefect==3.9.0 --with pytest python -m pytest tests

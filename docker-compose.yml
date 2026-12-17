@@ -96,8 +96,8 @@ services:
   serving:
     build:
       context: ./serving
-      additional_contexts:
-        features: ./featureEnginering
+      additional_contexts: 
+        features: ./featureEnginering # makes avalible for dockerfile
     pull_policy: build
     image: setmaker-serving:latest
     environment:
